@@ -290,8 +290,15 @@ function draw(t){
   lit += still ? goal - lit : (goal - lit)*.04;
   const sc = Math.min(w*.17, h*.075), cx = w/2 - (w < 500 ? w*.07 : 0), cy = h*.205;
   const pts = heart.map(([x,y]) => [cx + x*sc, cy + y*sc]);
-  const visible = Math.min(heart.length, Math.floor(lit + .1));
+  const visible = Math.min(heart.length, Math.ceil(lit));
   const full = goal === 14 && lit > 13.9;
+  const segmentIndex = Math.min(heart.length - 2, Math.max(0, Math.floor(lit)));
+  const segmentProgress = Math.max(0, Math.min(1, lit - Math.floor(lit)));
+  const progressive = pts.slice(0, segmentIndex + 2);
+  if (!full && progressive.length > 1) {
+    const a = pts[segmentIndex], b = pts[segmentIndex + 1];
+    progressive[progressive.length - 1] = [a[0] + (b[0] - a[0]) * segmentProgress, a[1] + (b[1] - a[1]) * segmentProgress];
+  }
   const pulse = .5 + .5*Math.sin(t/430);
   const shimmer = .5 + .5*Math.sin(t/260);
 
@@ -323,7 +330,9 @@ function draw(t){
 
     // A blurred under-stroke makes the outline glow instead of looking like a hard polygon.
     g.save();
-    g.beginPath(); traceSmoothHeart(g, pts, visible, full);
+    g.beginPath();
+    if (full) traceSmoothHeart(g, pts, heart.length, true);
+    else traceSmoothHeart(g, progressive, progressive.length, false);
     g.strokeStyle = yes ? "#ffd99a88" : "#9eb7ff77";
     g.lineWidth = full ? 5 + pulse*2 : 3.5;
     g.lineCap = "round"; g.lineJoin = "round"; g.shadowColor = yes ? "#ffd99aff" : "#9eb7ffff"; g.shadowBlur = 16 + pulse*8;
@@ -332,7 +341,9 @@ function draw(t){
 
     // The crisp line has a moving dash highlight, making the completed heart visibly alive.
     g.save();
-    g.beginPath(); traceSmoothHeart(g, pts, visible, full);
+    g.beginPath();
+    if (full) traceSmoothHeart(g, pts, heart.length, true);
+    else traceSmoothHeart(g, progressive, progressive.length, false);
     const line = g.createLinearGradient(cx-sc, cy-sc, cx+sc, cy+sc);
     line.addColorStop(0, yes ? "#fff1bf" : "#eef3ff");
     line.addColorStop(.5, yes ? "#ffd99a" : "#c9d6ff");
@@ -341,6 +352,13 @@ function draw(t){
     if (full && !still) { g.setLineDash([sc*.16, sc*.34]); g.lineDashOffset = -t*.045; }
     g.stroke();
     g.restore();
+
+    // During progression, a bright bead visibly travels along the segment being formed.
+    if (!full && progressive.length > 1) {
+      const [hx, hy] = progressive[progressive.length - 1];
+      glow(g, hx, hy, 25 + shimmer*10, yes ? "#ffd99aff" : "#c9d6ffff");
+      g.fillStyle = "#fffdf2"; g.beginPath(); g.arc(hx, hy, 3.2 + shimmer*1.2, 0, Math.PI*2); g.fill();
+    }
 
     // Each constellation star gently breathes; the newest point gets a clear arrival flash.
     for (let i = 0; i < visible; i++) {
@@ -355,11 +373,25 @@ function draw(t){
       }
     }
 
-    // A large, slow ripple announces completion without changing the completion state.
+    // Completion is a repeating celebration: layered ripples plus a comet circling the heart.
     if (full && !still) {
-      const cycle = (t % 1900) / 1900, radius = sc*(.8 + cycle*2.9);
-      g.globalAlpha = (1-cycle)*.55; g.strokeStyle = yes ? "#ffd99a" : "#b9caff"; g.lineWidth = 1.5 + (1-cycle)*2;
-      g.beginPath(); g.arc(cx,cy,radius,0,Math.PI*2); g.stroke(); g.globalAlpha = 1;
+      for (let ring = 0; ring < 3; ring++) {
+        const cycle = (t/1900 + ring/3) % 1;
+        const radius = sc*(.55 + cycle*3.15);
+        g.globalAlpha = (1-cycle)*.48;
+        g.strokeStyle = yes ? "#ffd99a" : "#b9caff";
+        g.lineWidth = 1.2 + (1-cycle)*2.5;
+        g.beginPath(); g.arc(cx,cy,radius,0,Math.PI*2); g.stroke();
+      }
+      g.globalAlpha = 1;
+
+      const travel = (t/2400) % heart.length;
+      const si = Math.floor(travel), sf = travel - si;
+      const from = pts[si], to = pts[(si+1) % heart.length];
+      const sx = from[0] + (to[0]-from[0])*sf, sy = from[1] + (to[1]-from[1])*sf;
+      glow(g, sx, sy, 26 + pulse*10, yes ? "#ffd99aff" : "#dce6ffff");
+      g.fillStyle = yes ? "#fff0c2" : "#ffffff";
+      g.beginPath(); g.arc(sx,sy,3.4 + pulse*1.2,0,Math.PI*2); g.fill();
     }
   }
 
