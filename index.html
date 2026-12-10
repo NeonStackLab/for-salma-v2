@@ -285,51 +285,82 @@ function draw(t){
     g.fillRect(mx - wide/2 + Math.sin(t/900 + i)*6, y, wide, 1.6);
   }
 
-  // heart constellation: the same page-driven progression, with a softer drawing motion
+  // heart constellation: the same page-driven progression, rendered as a smooth animated path
   const goal = mode === "cover" ? 0 : Math.min(14, Math.ceil(14*(page+1)/pages.length));
   lit += still ? goal - lit : (goal - lit)*.04;
   const sc = Math.min(w*.17, h*.075), cx = w/2 - (w < 500 ? w*.07 : 0), cy = h*.205;
   const pts = heart.map(([x,y]) => [cx + x*sc, cy + y*sc]);
   const visible = Math.min(heart.length, Math.floor(lit + .1));
   const full = goal === 14 && lit > 13.9;
-  const pulse = .5 + .5*Math.sin(t/620);
-  const shimmer = .5 + .5*Math.sin(t/360);
+  const pulse = .5 + .5*Math.sin(t/430);
+  const shimmer = .5 + .5*Math.sin(t/260);
 
-  // A dim halo keeps the constellation readable before it is complete.
-  if (visible) glow(g, cx, cy, sc*(1.5 + pulse*.35), yes ? "#ffd99a22" : "#8ea6ff18");
+  // Quadratic midpoints soften every corner while preserving the original constellation shape.
+  function traceSmoothHeart(c, points, count, closed) {
+    if (count < 2) return;
+    if (!closed) {
+      c.moveTo(...points[0]);
+      for (let i = 1; i < count - 1; i++) {
+        const mid = [(points[i][0] + points[i+1][0]) / 2, (points[i][1] + points[i+1][1]) / 2];
+        c.quadraticCurveTo(...points[i], ...mid);
+      }
+      c.lineTo(...points[count - 1]);
+      return;
+    }
+    const n = points.length;
+    const firstMid = [(points[n-1][0] + points[0][0]) / 2, (points[n-1][1] + points[0][1]) / 2];
+    c.moveTo(...firstMid);
+    for (let i = 0; i < n; i++) {
+      const next = points[(i + 1) % n];
+      const mid = [(points[i][0] + next[0]) / 2, (points[i][1] + next[1]) / 2];
+      c.quadraticCurveTo(...points[i], ...mid);
+    }
+    c.closePath();
+  }
 
-  // Draw a luminous path with a tapered-looking leading edge as each star arrives.
-  if (visible > 1) {
-    const line = g.createLinearGradient(pts[0][0], pts[0][1], pts[Math.min(visible-1, pts.length-1)][0], pts[Math.min(visible-1, pts.length-1)][1]);
-    line.addColorStop(0, yes ? "#ffd99a66" : "#c9d6ff44");
-    line.addColorStop(.72, yes ? "#ffd99acc" : "#c9d6ff99");
-    line.addColorStop(1, yes ? "#fff2c9" : "#eef3ff");
-    g.strokeStyle = line;
-    g.lineWidth = yes ? 2.2 : 1.25;
-    g.lineCap = "round";
-    g.lineJoin = "round";
-    g.shadowColor = yes ? "#ffd99a99" : "#9eb7ff88";
-    g.shadowBlur = 8 + pulse*5;
-    g.beginPath();
-    for (let i = 0; i < visible; i++) g[i ? "lineTo" : "moveTo"](...pts[i]);
-    if (full) g.closePath();
+  if (visible) {
+    glow(g, cx, cy, sc*(1.35 + pulse*.45), yes ? "#ffd99a2c" : "#8ea6ff24");
+
+    // A blurred under-stroke makes the outline glow instead of looking like a hard polygon.
+    g.save();
+    g.beginPath(); traceSmoothHeart(g, pts, visible, full);
+    g.strokeStyle = yes ? "#ffd99a88" : "#9eb7ff77";
+    g.lineWidth = full ? 5 + pulse*2 : 3.5;
+    g.lineCap = "round"; g.lineJoin = "round"; g.shadowColor = yes ? "#ffd99aff" : "#9eb7ffff"; g.shadowBlur = 16 + pulse*8;
     g.stroke();
-    g.shadowBlur = 0;
-  }
+    g.restore();
 
-  // The completed heart gets a calm breathing aura rather than a static blob of light.
-  if (full) {
-    glow(g, cx, cy, sc*(2.15 + pulse*.45), yes ? "#ffd99a55" : "#8ea6ff3d");
-    glow(g, cx, cy, sc*(.95 + shimmer*.18), yes ? "#fff0c477" : "#dce6ff44");
-  }
+    // The crisp line has a moving dash highlight, making the completed heart visibly alive.
+    g.save();
+    g.beginPath(); traceSmoothHeart(g, pts, visible, full);
+    const line = g.createLinearGradient(cx-sc, cy-sc, cx+sc, cy+sc);
+    line.addColorStop(0, yes ? "#fff1bf" : "#eef3ff");
+    line.addColorStop(.5, yes ? "#ffd99a" : "#c9d6ff");
+    line.addColorStop(1, yes ? "#ffb84d" : "#829fff");
+    g.strokeStyle = line; g.lineWidth = full ? 1.8 : 1.35; g.lineCap = "round"; g.lineJoin = "round";
+    if (full && !still) { g.setLineDash([sc*.16, sc*.34]); g.lineDashOffset = -t*.045; }
+    g.stroke();
+    g.restore();
 
-  for (let i = 0; i < visible; i++) {
-    const [x, y] = pts[i];
-    const lead = i === visible - 1 && !full;
-    const radius = (lead ? 3.1 + shimmer*1.2 : 2.25) + (full ? pulse*.45 : 0);
-    glow(g, x, y, lead ? 18 + shimmer*7 : 10 + (full ? pulse*4 : 0), yes ? "#ffd99acc" : "#b9caffaa");
-    g.fillStyle = full && i === 0 ? "#fff4d5" : "#fff6e2";
-    g.beginPath(); g.arc(x, y, radius, 0, Math.PI*2); g.fill();
+    // Each constellation star gently breathes; the newest point gets a clear arrival flash.
+    for (let i = 0; i < visible; i++) {
+      const [x,y] = pts[i], lead = i === visible-1 && !full;
+      const breathe = full ? .8 + pulse*.45 : 1;
+      const r = (lead ? 3.7 + shimmer*1.5 : 2.35) * breathe;
+      glow(g, x, y, (lead ? 23 + shimmer*8 : 12) * breathe, yes ? "#ffd99add" : "#b9caffcc");
+      g.fillStyle = "#fff8e8"; g.beginPath(); g.arc(x,y,r,0,Math.PI*2); g.fill();
+      if (full) {
+        g.strokeStyle = yes ? "#ffd99a99" : "#dce6ff99"; g.lineWidth = 1;
+        g.beginPath(); g.moveTo(x-r*3,y); g.lineTo(x+r*3,y); g.moveTo(x,y-r*3); g.lineTo(x,y+r*3); g.stroke();
+      }
+    }
+
+    // A large, slow ripple announces completion without changing the completion state.
+    if (full && !still) {
+      const cycle = (t % 1900) / 1900, radius = sc*(.8 + cycle*2.9);
+      g.globalAlpha = (1-cycle)*.55; g.strokeStyle = yes ? "#ffd99a" : "#b9caff"; g.lineWidth = 1.5 + (1-cycle)*2;
+      g.beginPath(); g.arc(cx,cy,radius,0,Math.PI*2); g.stroke(); g.globalAlpha = 1;
+    }
   }
 
   // shooting star
